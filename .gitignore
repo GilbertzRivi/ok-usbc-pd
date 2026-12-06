@@ -1,0 +1,6 @@
+/spec/
+target/
+/fuzz/corpus/
+/fuzz/smoke-logs/
+CLAUDE.md
+.idea/

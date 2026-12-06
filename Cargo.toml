@@ -1,0 +1,129 @@
+[workspace]
+resolver = "3"
+
+[package]
+edition = "2024"
+version = "0.1.0"
+rust-version = "1.97"
+name = "ok-usbc-pd"
+description = "USB Power Delivery 3.2 for embedded: source and sink policy engines, the protocol, message and physical layers. no_std, no allocation, no hardware access."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/GilbertzRivi/ok-usbc-pd"
+keywords = ["usb-pd", "usb-c", "power-delivery", "embedded", "no-std"]
+categories = ["embedded", "no-std", "no-std::no-alloc", "hardware-support"]
+# Only these go into the published package: the tests and the fuzz targets
+# stay in the repo.
+include = ["/src/**", "/README.md", "/CHANGELOG.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
+
+[features]
+#! Every feature only adds items, so crates in one build that turn on
+#! different features of this crate do not break each other. With no
+#! features the crate has only the message layer (`message`), the PHY
+#! traits (`phy`), the units (`units`) and `heartbeat`: the port (`port`)
+#! needs at least one role, `source` or `sink` or both.
+#!
+#! ### Roles
+
+## The source side: the source role of the port (`Port::new_source`: Rp,
+## attach on the sink's Rd, SOP, SOP' and SOP'', VCONN), the source policy engine
+## (`source`), the power supervisor that switches and watches VBUS
+## (`power`) and the marker traits for the board's protections (`protect`).
+source = []
+## The sink side: the sink role of the port (`Port::new_sink`: Rd, attach
+## on Rp and VBUS, SOP; SOP' and SOP'' only with `sink-cable`) and the sink
+## policy engine (`sink`).
+sink = []
+## Turns on `sink`. The sink can take VCONN: it accepts the source's
+## VCONN_Swap, or sends one when downstream asks (`SinkLink::request_vconn`),
+## and as the VCONN source talks to the cable plugs on SOP' and SOP''
+## (Discover Identity of the cable, Status of an active cable). Without it
+## the sink never takes VCONN: it answers VCONN_Swap with Not_Supported and
+## talks on SOP only. Costs RAM: the sink port keeps MessageID counters and
+## prepared GoodCRCs for SOP' and SOP'' too.
+sink-cable = ["sink"]
+
+#! ### Experimental
+
+## Work in progress, not yet tested on hardware; its API may change in any
+## release. The Extended Power Range up to 240 W (PD 3.2, 3.2.5.3 and
+## 7.30): `source::epr` and `Source::with_epr` (EPR Fixed 28/36/48 V and
+## EPR AVS, EPR Mode entry over an EPR cable, EPR_Source_Capabilities,
+## EPR_Request, the keep-alive), `sink::epr` and `Sink::with_epr` (EPR Mode
+## entry, EPR_Request, EPR_Sink_Capabilities, the keep-alive). Without it
+## both engines stay in SPR. It does nothing without a role; with both
+## roles each engine gets its own (`source::epr`, `sink::epr`).
+experimental-epr = []
+
+#! ### Lower layers and testing
+
+## Makes the PHY layer public (`codec`: BMC, 4b5b, ordered sets, CRC, the
+## streaming decoder), with constructors of valid data only.
+## Without it the same modules are private to the crate.
+codec = []
+## Turns on `codec`. Adds the constructors of invalid data in the codec and
+## message layers and the port's hooks: `RawPort` (a port without a policy
+## engine), injection at any layer (`RawHandle::inject`), the setting of
+## GoodCRC plans (the plan types are always public, for the port's log) and
+## the tap of received frames. Frames of any length, limited only by the
+## buffers downstream lends: `message::long::LongMessage` (an Unchunked
+## Extended Message among them), `RawHandle::inject_long` and
+## `RawHandle::lend_long_buffer`. For testing other devices. The port's hooks
+## need at least one role, `source` or `sink` or both.
+raw = ["codec"]
+## A virtual cable between two in-memory PHYs (`sim`), for host tests and
+## fuzzing. Time comes from the embassy-time driver the test links in.
+## `sim::PORT_CONFIG` needs `source`, `sim::SINK_PORT_CONFIG` needs `sink`.
+sim = []
+## Turns on `source`. Adds `power::FakePower`, a stand-in for the source's
+## power path for benches and tests: nothing switches VBUS, the converter
+## reads what was set and VBUS that with the switch closed, 0 with it open,
+## there is no current reading, and it declares every protection of
+## `protect`. Never for a board with a real power path.
+fake-power = ["source"]
+
+#! ### Target
+
+## `defmt::Format` on the public value types (messages and their parts,
+## events, statuses, logs, errors, configs), and the `defmt` feature of
+## embassy-time, embassy-sync and heapless. Not on the ports, engines,
+## links, handles and drivers, nor on the types that hold a buffer downstream
+## lent (`TapEntry`, `Intervals`, `LongFrame`, `LongHalfBits`,
+## `LongMessage`).
+defmt = ["dep:defmt", "embassy-time/defmt", "embassy-sync/defmt", "heapless/defmt"]
+## Puts the receive and GoodCRC hot path into the link section
+## `.ok_usbc_pd_hot`: the decoder (`codec::Decoder`) and the port's
+## acceptance of a message with its GoodCRC (`accept`, with `acknowledge`
+## and `send_good_crc` inlined into it). The crate does not place the
+## section: downstream's linker script must put it in fast memory that
+## runs code without the flash cache. Without that nothing is gained: with
+## a cold cache the worst GoodCRC frame took about 4 times as long from
+## flash as from fast memory.
+##
+## The port's task loop (`serve`, `listen`, `rest_of_frame`: what wakes the
+## port and hands the end of a frame to `accept`) is not in the section. It
+## is `async fn` code: the compiler generates its body as a separate function
+## that `link_section` does not reach, so it runs from flash through the
+## cache, unless the linker script also takes the port's functions by symbol
+## name (`*10ok_usbc_pd4port*`). `after_frame`, a plain `fn` between the two,
+## is not in the section either.
+hot-section = []
+
+[package.metadata.docs.rs]
+# docs.rs builds no features by default: without these it shows only the
+# message layer. `docsrs` turns on the "Available on feature" notes.
+features = ["source", "sink", "sink-cable", "experimental-epr", "raw", "sim", "fake-power"]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+embassy-time = "0.5.1"
+embassy-sync = "0.8.0"
+embassy-futures = "0.1.2"
+heapless = "0.9.3"
+defmt = { version = "1.2.0", optional = true }
+document-features = "0.2.12"
+
+[dev-dependencies]
+ok-usbc-pd = { path = ".", features = ["raw", "sim", "source", "sink", "sink-cable", "fake-power", "experimental-epr"] }
+rand = "0.10.3"
+embassy-time-driver = "0.2.2"
+embassy-time-queue-utils = { version = "0.3.2", features = ["generic-queue-64"] }

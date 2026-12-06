@@ -1,0 +1,66 @@
+[package]
+name = "ok-usbc-pd-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
+ok-usbc-pd = { path = "..", features = ["raw", "sim", "source", "sink", "sink-cable", "fake-power", "experimental-epr"] }
+# For tests/support and tests/harness, shared with the host tests.
+rand = "0.10.3"
+embassy-time = "0.5.0"
+embassy-sync = "0.8.0"
+embassy-futures = "0.1.2"
+heapless = "0.9"
+embassy-time-driver = "0.2"
+embassy-time-queue-utils = { version = "0.3", features = ["generic-queue-64"] }
+
+# Own workspace: cargo-fuzz needs nightly, the root workspace runs on `esp`.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "decoder_roundtrip"
+path = "fuzz_targets/decoder_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "message_parse"
+path = "fuzz_targets/message_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "source_sink"
+path = "fuzz_targets/source_sink.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "source_sink_epr"
+path = "fuzz_targets/source_sink_epr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sink_hostile_source"
+path = "fuzz_targets/sink_hostile_source.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "raw_streams"
+path = "fuzz_targets/raw_streams.rs"
+test = false
+doc = false
+bench = false
